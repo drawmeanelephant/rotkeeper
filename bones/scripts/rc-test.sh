@@ -112,12 +112,14 @@ class Page(HTMLParser):
         self.nav = False
         self.text = []
         self.css = []
+        self.tags = set()
         self.feed(path.read_text(encoding="utf-8"))
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         self.h1 += tag == "h1"
         self.nav |= tag == "nav"
+        self.tags.add(tag)
         if tag == "link" and "stylesheet" in attrs.get("rel", "").split():
             self.css.append(attrs.get("href", ""))
 
@@ -149,18 +151,28 @@ for section in ("help", "docs"):
                   and css.is_file(), "accessibility", f"unverifiable stylesheet: {href}")
             used_css.add(css.name)
 
-# The sample site exercises a non-docs theme at a nested output depth.
-for name in ("index", "edges", "rain", "notebook", "about"):
+# The sample site exercises a non-docs theme and Markdown features at a nested depth.
+fieldnotes_css = "theme-fieldnotes.css"
+sample_elements = {
+    "index": {"ol", "blockquote"},
+    "edges": {"ol", "blockquote"},
+    "rain": {"table"},
+    "notebook": {"pre", "code"},
+    "about": set(),
+}
+for name, expected in sample_elements.items():
     path = output / "field-station" / f"{name}.html"
-    check(path.is_file(), "sample", f"missing Field Station page: {name}")
     if not path.is_file():
+        check(False, "sample", f"missing Field Station page: {name}")
         continue
     page = Page(path)
     check(page.h1 == 1 and page.nav, "sample", f"{name}: H1={page.h1}, nav={page.nav}")
-    check("../assets/css/theme-fieldnotes.css" in page.css,
+    check(f"../assets/css/{fieldnotes_css}" in page.css,
           "sample", f"{name}: missing depth-relative Fieldnotes stylesheet")
+    missing = (expected | {"h2"}) - page.tags
+    check(not missing, "sample", f"{name}: missing rendered elements: {', '.join(sorted(missing))}")
     check("$body$" not in "".join(page.text), "sample", f"{name}: unexpanded body")
-used_css.add("theme-fieldnotes.css")
+used_css.add(fieldnotes_css)
 
 def audit_report(suffix, gate, status):
     check(status == "0", gate, f"audit returned {status}")
@@ -4023,12 +4035,13 @@ site_css="$site_root/home/assets/css/theme-spooky-dark.css"
 [[ "${LAYOUT_STYLE:-crypt}" != busy ]] || site_css="$site_root/assets/css/theme-spooky-dark.css"
 [[ "${LAYOUT_STYLE:-crypt}" != sterile ]] || site_css="$site_root/src/assets/css/theme-spooky-dark.css"
 site_files=("$site_evidence" "$site_content/docs/index.md" "$site_output/docs/index.html"
-  "$site_output/help/index.html" "$site_css" "$site_content/docs/bones/scripts/rc-render.md")
+  "$site_output/help/index.html" "$site_css" "$site_content/docs/bones/scripts/rc-render.md"
+  "$site_output/field-station/rain.html")
 for i in "${!site_files[@]}"; do
   cp "${site_files[$i]}" "$site_snapshots/$i"
 done
 for fault in placeholder-doc placeholder-help links links-cross-page assets accessibility sidecars orphan \
-  commands reference manual-index no-h1 two-h1 no-nav missing-page guides degraded; do
+  commands reference manual-index no-h1 two-h1 no-nav missing-page sample guides degraded; do
   for i in "${!site_files[@]}"; do
     cp "$site_snapshots/$i" "${site_files[$i]}"
   done
@@ -4039,7 +4052,7 @@ import sys
 from pathlib import Path
 
 fault = sys.argv[1]
-evidence, index, docs, help_page, css, reference = map(Path, sys.argv[2:])
+evidence, index, docs, help_page, css, reference, sample = map(Path, sys.argv[2:])
 path = docs
 text = path.read_text()
 if fault == "placeholder-doc":
@@ -4071,6 +4084,9 @@ elif fault == "two-h1":
     text += "<h1>Second title</h1>"
 elif fault == "no-nav":
     text = re.sub(r"<(/?)nav\b", r"<\1div", text, flags=re.I)
+elif fault == "sample":
+    path = sample
+    text = re.sub(r"<table\b[^>]*>.*?</table>", "", path.read_text(), flags=re.S | re.I)
 elif fault == "missing-page":
     path.unlink()
     raise SystemExit(0)

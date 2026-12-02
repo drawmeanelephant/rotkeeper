@@ -3,7 +3,7 @@ title: "Choose a theme"
 slug: themes
 template: rotkeeper-doc.html
 doc_type: guide
-reviewed: "2026-10-02"
+reviewed: "2026-12-02"
 description: "Select a site or page template, choose a supported palette, and compare themes."
 ---
 

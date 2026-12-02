@@ -18,10 +18,12 @@ and code; [After the rain](rain.html) includes a table.
 
 ## Make it yours
 
-Choose `theme-fieldnotes.html` in a page's frontmatter, or select it as the
-site default in the theme registry. The sample sources live in
-`home/content/field-station/`; edit them like any other content, or use the
-theme with entirely different pages.
+Set `template: theme-fieldnotes.html` in a page's frontmatter. To use
+Fieldnotes as the site default, set `theme_registry.default` to
+`theme-fieldnotes.html` in `bones/config/rotkeeper.yaml`.
+
+Edit the sample pages in `home/content/field-station/` or use the theme with
+your own pages.
 
 For the template contract and accessibility checks, see the
 [theme guide](../docs/themes.html).
