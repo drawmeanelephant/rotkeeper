@@ -1,3 +1,7 @@
+## [0.10.0] - 2026-12-20
+
+- Fieldnotes theme and Field Station, Markdown extensions, optional Blood tools, Oliver 1.3.1
+
 ## [0.9.0] - 2026-10-11
 
 - 0.9.0: Windows/MSYS toolchain port, published Help site (generated references, quality gates, Cloudflare Pages), DIP reporting upgrades, audit hardening sweep across rc-* scripts
