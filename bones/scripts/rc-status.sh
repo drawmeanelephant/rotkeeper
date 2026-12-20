@@ -158,7 +158,7 @@ status_dim() {
 }
 
 log "INFO" "Running rc-status.sh"
-require_bins bash jq
+require_bins bash "$RK_JQ"
 require_yq_version
 
 VERSION_SOURCE="$ROOT_DIR/bones/config/version"
@@ -196,7 +196,7 @@ escape_json() {
   # jq -R -s encodes the raw string as one JSON string; the slice drops its
   # outer quotes so callers can inline it. printf, unlike echo, never treats a
   # value such as "-n" or "-e" as an option.
-  printf '%s' "$1" | jq -R -s -r 'tojson | .[1:-1]'
+  printf '%s' "$1" | "$RK_JQ" -R -s -r 'tojson | .[1:-1]'
 }
 
 # --- Section 1: Environment ---

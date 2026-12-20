@@ -323,7 +323,7 @@ handle_peek() {
 
   # Match the preview style to the tomb's template (frontmatter wins, then config).
   local tpl style
-  tpl=$(sed -n '1,20p' "$tomb" | grep -m1 '^template:' | sed -E 's/^template:[[:space:]]*//' | tr -d '"' || true)
+  tpl=$(sed -n '/^template:/{s/^template:[[:space:]]*//;p;q;};20q' "$tomb" | tr -d '"' || true)
   if [[ -z "$tpl" ]]; then
     tpl=$(sed -n 's/^default_template:[[:space:]]*//p' "$ROOT_DIR/bones/config/rotkeeper.yaml" | head -n1 | tr -d '"')
   fi

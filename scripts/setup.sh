@@ -184,7 +184,8 @@ echo "2. Installing Oliver renderer..."
 # #199 via #200/#201), an html4-strict output profile, and a --max-input-bytes
 # stdin budget. The extension flags are opt-in through the new
 # markdown_extensions config knob (rotkeeper #402).
-OLIVER_PIN="967bfdf428ff58b9b6e292d2f0d05184e929fb92"
+# 2026-12-20: verified rolling builds binary, Oliver 1.3.1.
+OLIVER_PIN="c7499cc50c33fb379c7292619075f431b88201f2"
 
 report_oliver_install_failure() {
   local artifact="$1" tempdir="$2"

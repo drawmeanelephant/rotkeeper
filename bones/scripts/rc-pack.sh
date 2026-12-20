@@ -144,7 +144,7 @@ main() {
       esac
     done
 
-    require_bins bash jq tar gzip
+    require_bins bash "$RK_JQ" tar gzip
     require_sha256
     require_yq_version
     $VERBOSE && log "DEBUG" "Dependencies verified."
@@ -219,7 +219,8 @@ main() {
         # SIDE EFFECT (write): mktemp creates a scratch dir under bones/tmp (or system tmp)
         PACK_META_DIR=$(mktemp -d "$TMP_DIR/packmeta.XXXXXX" 2>/dev/null || mktemp -d)
         # SIDE EFFECT (write): serializes metadata.json into the scratch dir
-        jq -n \
+        # shellcheck disable=SC2016  # Literal jq program.
+        "$RK_JQ" -n \
           --arg name "$TOMB" \
           --arg sha "$SHA_UNCOMPRESSED" \
           --arg scope "$PAYLOAD_SHA_SCOPE" \
@@ -265,7 +266,8 @@ main() {
         # SIDE EFFECT (write): mktemp creates a scratch dir under bones/tmp (or system tmp)
         PACK_META_DIR=$(mktemp -d "$TMP_DIR/packmeta.XXXXXX" 2>/dev/null || mktemp -d)
         # SIDE EFFECT (write): serializes metadata.json into the scratch dir
-        jq -n \
+        # shellcheck disable=SC2016  # Literal jq program.
+        "$RK_JQ" -n \
           --arg name "$SELF_ARCHIVE" \
           --arg sha "$SHA_UNCOMPRESSED" \
           --arg scope "$PAYLOAD_SHA_SCOPE" \
@@ -318,7 +320,8 @@ main() {
           REL_PATH="${mdfile#"$ROOT_DIR"/}"
           FM_CONTENT=$(yq --front-matter="extract" -o=json '.' "$mdfile" 2>/dev/null || echo "{}")
 
-          JSON_ENTRY=$(jq -n --arg abs "$ABS_PATH" --arg rel "$REL_PATH" --rawfile src "$mdfile" --argjson fm "$FM_CONTENT" \
+          # shellcheck disable=SC2016  # Literal jq program.
+          JSON_ENTRY=$("$RK_JQ" -n --arg abs "$ABS_PATH" --arg rel "$REL_PATH" --rawfile src "$mdfile" --argjson fm "$FM_CONTENT" \
             '{absolute_path: $abs, relative_path: $rel, frontmatter: (if $fm != null then $fm else {} end), source_markdown: $src}')
 
           if [ "$FIRST" = true ]; then
@@ -332,7 +335,7 @@ main() {
         rm -f "$_tmp_pack_find"
         echo "]" >> "$TMP_EXPORT"
 
-        if jq empty "$TMP_EXPORT" >/dev/null 2>&1; then
+        if "$RK_JQ" empty "$TMP_EXPORT" >/dev/null 2>&1; then
             # SIDE EFFECT (write): atomically promotes the export into bones/archives/tomb-export-<ts>.json via mv
             cp "$TMP_EXPORT" "$TMP_EXPORT.final"
             run mv "$TMP_EXPORT.final" "$EXPORT_JSON"

@@ -286,7 +286,7 @@ fi
 # Env assumptions: reads OUTPUT_DIR, RK_OLIVER_BIN, RK_RENDERER, ROOT_DIR, ROTKEEPER_VERSION, SCRIPT_DIR, VERSION (canonical via rc-env.sh / rk_load_env); overrides RK_OLIVER_BIN, RK_RENDERER, ROTKEEPER_VERSION when set.
 # CWD assumptions: No CWD assumption — all paths are root-relative via ROOT_DIR/BONES_DIR/CONTENT_DIR/etc. derived from rc-env.sh; helpers rk_canonical_path/rk_canonical_or_raw resolve symlinks/portably.
 # Input/Output contracts: full test builds crypt/busy/sterile fixtures under `bones/tmp/rotkeeper-test-env`, runs the pipeline, verifies canonical release contents and absent legacy tiers, and checks renderer, JSON, command, DIP, and removed-command contracts.
-#   Reads the release version from `bones/config/version` or `ROTKEEPER_VERSION`; requires jq and the tested commands dependencies. EXIT/INT/TERM cleanup removes fixtures only through `rk_guard_delete`.
+#   Reads the release version from `bones/config/version` or `ROTKEEPER_VERSION`; requires jq and gawk for assertions and fixtures even with RK_BLOOD=1. EXIT/INT/TERM cleanup removes fixtures only through `rk_guard_delete`.
 #   `--dry-run` runs only the ingest/sync-inbox/cleanup/reseed removal checks, not the full matrix. The full harness also generates the fsbook retrieval catalog. Report macOS `realpath -m` portability failures without weakening assertions.
 #  Project : Rotkeeper
 #  Script  : rc-test.sh
@@ -300,7 +300,7 @@ echo "--- Regression tests for legacy rituals (ingest, sync-inbox, cleanup, rese
 
 for cmd in ingest sync-inbox cleanup reseed; do
   output=$("$ROOT_DIR/rotkeeper.sh" "$cmd" 2>&1 || true)
-  if echo "$output" | grep -q "ERROR: The '$cmd' command has been permanently removed"; then
+  if echo "$output" | grep "ERROR: The '$cmd' command has been permanently removed" >/dev/null; then
     echo "  🎉 Pass: Command '$cmd' correctly triggered deprecation error."
   else
     echo "❌ Assertion Failed: Command '$cmd' did not trigger the expected deprecation error."
@@ -312,7 +312,7 @@ echo "✅ ALL REGRESSION ASSERTIONS COMPLETED SUCCESSFULLY."
 
 exit 0; fi
 
-require_bins jq
+require_bins jq gawk
 
 echo "--- Rotkeeper Single framework Release Assertion Test Matrix ---"
 
@@ -388,6 +388,42 @@ fi
 # SIDE EFFECT (write): creates the test fixture root under bones/tmp; every layout
 # pass below builds and mutates its fixtures exclusively inside this boundary
 mkdir -p "$TEST_DIR"
+
+echo "--- Site tool selection and JSON regressions ---"
+if [[ "${RK_BLOOD:-0}" == 1 && ( "$RK_AWK" != bawk || "$RK_JQ" != bjq ) ]]; then
+  echo "Blood mode did not select both tools."
+  exit 1
+fi
+(
+  unset RK_BLOOD
+  rk_select_tools
+  [[ "$RK_AWK" == gawk && "$RK_JQ" == jq ]] || exit 1
+)
+for missing in bawk bjq; do
+  result=0
+  message=$(
+    if [[ "$missing" == bjq ]]; then
+      # shellcheck disable=SC2329  # Invoked through RK_AWK.
+      bawk() { echo 'bawk 0.1.3'; }
+    fi
+    PATH="$TEST_DIR" RK_BLOOD=1 rk_select_tools 2>&1
+  ) || result=$?
+  if [[ "$result" != 2 || "$message" != *"requires $missing"* ]]; then
+    echo "Unexpected missing $missing result ($result): $message"
+    exit 1
+  fi
+done
+json_probe=$'quote" slash\\ tab\t newline\n<&'
+if ! printf '%s' "$json_probe" | "$RK_JQ" -R -s -c . | jq -e --arg expected "$json_probe" '. == $expected' >/dev/null; then
+  echo "JSON escaping failed for $RK_JQ"
+  exit 1
+fi
+result=0
+"$RK_JQ" -e . <<<false >/dev/null || result=$?
+if [[ "$result" != 1 ]] || "$RK_JQ" empty <<<'{' 2>/dev/null; then
+  echo "Incorrect false or invalid JSON status from $RK_JQ"
+  exit 1
+fi
 
 # Exercise setup without network access, a compiler, or system writes. The
 # installer shim handles both sudo and direct root installs; all artifacts
@@ -1281,11 +1317,11 @@ title: "Probe"
 ---
 Body
 META_PROBE_EOF
-    if ! "$fake_bin" meta --from markdown --format json < "$tmp_meta_in" | grep -q '"title": "Probe"'; then
+    if ! "$fake_bin" meta --from markdown --format json < "$tmp_meta_in" | grep '"title": "Probe"' >/dev/null; then
       echo "❌ Assertion Failed: fake Oliver meta did not return JSON with title."
       exit 197
     fi
-    if ! "$fake_bin" meta --help | grep -q 'meta'; then
+    if ! "$fake_bin" meta --help | grep 'meta' >/dev/null; then
       echo "❌ Assertion Failed: fake Oliver meta --help not advertised."
       exit 198
     fi
@@ -1296,7 +1332,7 @@ META_PROBE_EOF
     fi
     if [[ -n "$_real_probe" && -x "$_real_probe" ]]; then
       if "$_real_probe" meta --help >/dev/null 2>&1; then
-        if ! "$_real_probe" meta --from markdown --format json < "$tmp_meta_in" | grep -q '"title"'; then
+        if ! "$_real_probe" meta --from markdown --format json < "$tmp_meta_in" | grep '"title"' >/dev/null; then
           echo "❌ Assertion Failed: real Oliver meta returned no JSON."
           exit 199
         fi
@@ -1390,11 +1426,11 @@ S2_EMPTY_EOF
     echo "probe body &" > "$tmp_body"
     tmp_meta_wrap="$pass_dir/bones/tmp/meta-wrap-probe.json"
     printf '{"title":"Wrap & <Probe>","description":"","author":"","date":"","palette":""}' > "$tmp_meta_wrap"
-    if ! "$fake_bin" wrap --template "$b_templates/custom-s2.html" --meta-json "$tmp_meta_wrap" --assets-root "./assets/" --body "$tmp_body" | grep -q 'Wrap &amp; &lt;Probe&gt;'; then
+    if ! "$fake_bin" wrap --template "$b_templates/custom-s2.html" --meta-json "$tmp_meta_wrap" --assets-root "./assets/" --body "$tmp_body" | grep 'Wrap &amp; &lt;Probe&gt;' >/dev/null; then
       echo "❌ Assertion Failed: fake Oliver wrap did not escape title."
       exit 214
     fi
-    if ! "$fake_bin" wrap --help | grep -q 'wrap'; then
+    if ! "$fake_bin" wrap --help | grep 'wrap' >/dev/null; then
       echo "❌ Assertion Failed: fake Oliver wrap --help not advertised."
       exit 215
     fi
@@ -1405,7 +1441,7 @@ S2_EMPTY_EOF
     fi
     if [[ -n "$_real_wrap" && -x "$_real_wrap" ]]; then
       if "$_real_wrap" wrap --help >/dev/null 2>&1; then
-        if ! "$_real_wrap" wrap --template "$b_templates/custom-s2.html" --meta-json "$tmp_meta_wrap" --assets-root "./assets/" --body "$tmp_body" | grep -q 'Wrap'; then
+        if ! "$_real_wrap" wrap --template "$b_templates/custom-s2.html" --meta-json "$tmp_meta_wrap" --assets-root "./assets/" --body "$tmp_body" | grep 'Wrap' >/dev/null; then
           echo "❌ Assertion Failed: real Oliver wrap returned no output."
           exit 216
         fi
@@ -1502,7 +1538,7 @@ S2V2_EMPTY_EOF
     if [[ -n "$_real_wrap2" && -x "$_real_wrap2" ]]; then
       tmp_meta_wrap_v2="$pass_dir/bones/tmp/meta-wrap-v2-probe.json"
       printf '{"title":"","description":"","author":"","date":"","palette":"","version":"%s","subtitle":"","tags":"","asset_meta":""}' "$exp_ver" > "$tmp_meta_wrap_v2"
-      if ! "$_real_wrap2" wrap --template "$b_templates/custom-s2-v2.html" --meta-json "$tmp_meta_wrap_v2" --assets-root "./assets/" --body "$tmp_body" | grep -q "v$exp_ver"; then
+      if ! "$_real_wrap2" wrap --template "$b_templates/custom-s2-v2.html" --meta-json "$tmp_meta_wrap_v2" --assets-root "./assets/" --body "$tmp_body" | grep "v$exp_ver" >/dev/null; then
         echo "❌ Assertion Failed: real Oliver wrap v2 \$version\$ interpolation failed."
         exit 249
       fi
@@ -1569,7 +1605,7 @@ S2V3_FM_EOF
     if [[ -n "$_real_wrap3" && -x "$_real_wrap3" ]]; then
       tmp_meta_wrap_v3="$pass_dir/bones/tmp/meta-wrap-v3-probe.json"
       printf '{"title":"","description":"","author":"","date":"","palette":"","version":"%s","subtitle":"","tags":"","asset_meta":"","page_type":"404","count":7}' "$exp_ver" > "$tmp_meta_wrap_v3"
-      if ! "$_real_wrap3" wrap --template "$b_templates/custom-s2-v3.html" --meta-json "$tmp_meta_wrap_v3" --assets-root "./assets/" --body "$tmp_body" | grep -q 'data-page-type="404"'; then
+      if ! "$_real_wrap3" wrap --template "$b_templates/custom-s2-v3.html" --meta-json "$tmp_meta_wrap_v3" --assets-root "./assets/" --body "$tmp_body" | grep 'data-page-type="404"' >/dev/null; then
         echo "❌ Assertion Failed: real Oliver wrap v3 generic interpolation failed."
         exit 225
       fi
@@ -1579,33 +1615,33 @@ S2V3_FM_EOF
 
     # --- S3: Link rewriting via Oliver (direct, pin 06dd640) ---
     echo "  [+] Executing S3 link rewriting assertions (Oliver native direct)..."
-    if ! printf '[x](foo.md)\n' | "$fake_bin" render --from markdown | grep -q 'foo.html'; then
+    if ! printf '[x](foo.md)\n' | "$fake_bin" render --from markdown | grep 'foo.html' >/dev/null; then
       echo "❌ Assertion Failed: S3 fake Oliver did not rewrite .md → .html (native)."
       exit 217
     fi
-    if ! printf '[x](foo.textile)\n' | "$fake_bin" render --from markdown | grep -q 'foo.html'; then
+    if ! printf '[x](foo.textile)\n' | "$fake_bin" render --from markdown | grep 'foo.html' >/dev/null; then
       echo "❌ Assertion Failed: S3 fake Oliver did not rewrite .textile → .html."
       exit 218
     fi
-    if ! printf '[x](foo.cook)\n' | "$fake_bin" render --from markdown | grep -q 'foo.html'; then
+    if ! printf '[x](foo.cook)\n' | "$fake_bin" render --from markdown | grep 'foo.html' >/dev/null; then
       echo "❌ Assertion Failed: S3 fake Oliver did not rewrite .cook → .html."
       exit 219
     fi
     # Angle bracket and fragment/query preserved
-    if ! printf '[x](<foo.md#sec>)\n' | "$fake_bin" render --from markdown | grep -q 'foo.html#sec'; then
+    if ! printf '[x](<foo.md#sec>)\n' | "$fake_bin" render --from markdown | grep 'foo.html#sec' >/dev/null; then
       echo "❌ Assertion Failed: S3 fake Oliver angle-bracket/fragment handling failed."
       exit 220
     fi
-    if ! printf '[x](foo.md?v=1#f2)\n' | "$fake_bin" render --from markdown | grep -q 'foo.html?v=1#f2'; then
+    if ! printf '[x](foo.md?v=1#f2)\n' | "$fake_bin" render --from markdown | grep 'foo.html?v=1#f2' >/dev/null; then
       echo "❌ Assertion Failed: S3 fake Oliver query/fragment handling failed."
       exit 221
     fi
     # External and mailto must not be rewritten
-    if printf '[x](https://example.com/foo.md)\n' | "$fake_bin" render --from markdown | grep -q 'foo.html'; then
+    if printf '[x](https://example.com/foo.md)\n' | "$fake_bin" render --from markdown | grep 'foo.html' >/dev/null; then
       echo "❌ Assertion Failed: S3 fake Oliver incorrectly rewrote external .md link."
       exit 222
     fi
-    if printf '[x](mailto:a@example.com)\n' | "$fake_bin" render --from markdown | grep -q 'mailto'; then
+    if printf '[x](mailto:a@example.com)\n' | "$fake_bin" render --from markdown | grep 'mailto' >/dev/null; then
       : # ok - should keep mailto
     else
       echo "❌ Assertion Failed: S3 fake Oliver dropped mailto link."
@@ -1617,7 +1653,7 @@ S2V3_FM_EOF
       _real_link="$(command -v oliver 2>/dev/null || true)"
     fi
     if [[ -n "$_real_link" && -x "$_real_link" ]]; then
-      if printf '[x](foo.md)\n' | "$_real_link" render --from markdown 2>/dev/null | grep -q 'foo.html'; then
+      if printf '[x](foo.md)\n' | "$_real_link" render --from markdown 2>/dev/null | grep 'foo.html' >/dev/null; then
         echo "  [+] Pass: real Oliver link rewriting probe ($mode) — native rewriting detected."
       else
         echo "  [+] Skipping real Oliver link rewriting probe — binary lacks native rewriting (expected on pin 6edb520c, S3 will bump)."
@@ -1627,7 +1663,7 @@ S2V3_FM_EOF
 
     echo "  [+] Executing S4 output planning assertions (Oliver plan direct)..."
     # Minimal S4 check without find/yq to avoid fork issue — just probe fake plan help
-    if ! "$fake_bin" plan --help | grep -q "plan"; then
+    if ! "$fake_bin" plan --help | grep "plan" >/dev/null; then
       echo "❌ Assertion Failed: S4 fake Oliver plan --help failed."
       exit 224
     fi
@@ -1665,7 +1701,7 @@ S2V3_FM_EOF
       echo "❌ Assertion Failed: S5 fake Oliver manifest dedup failed."
       exit 233
     fi
-    if ! "$fake_bin" manifest --help | grep -q "manifest"; then
+    if ! "$fake_bin" manifest --help | grep "manifest" >/dev/null; then
       echo "❌ Assertion Failed: S5 fake Oliver manifest --help failed."
       exit 234
     fi
@@ -1712,15 +1748,15 @@ S6_CFG_EOF
       echo "❌ Assertion Failed: S6 rk_render_navigation returned empty for a configured nav."
       exit 240
     fi
-    if ! printf '%s' "$_nav_root" | grep -q '<nav aria-label="Primary Navigation">'; then
+    if ! printf '%s' "$_nav_root" | grep '<nav aria-label="Primary Navigation">' >/dev/null; then
       echo "❌ Assertion Failed: S6 nav label/landmark missing."
       exit 241
     fi
-    if ! printf '%s' "$_nav_root" | grep -q 'href="\./index.html"' || ! printf '%s' "$_nav_nested" | grep -q 'href="../index.html"'; then
+    if ! printf '%s' "$_nav_root" | grep 'href="\./index.html"' >/dev/null || ! printf '%s' "$_nav_nested" | grep 'href="../index.html"' >/dev/null; then
       echo "❌ Assertion Failed: S6 nav depth resolution (./ vs ../) failed."
       exit 242
     fi
-    if ! printf '%s' "$_nav_root" | grep -q 'class="txp-nav-link"'; then
+    if ! printf '%s' "$_nav_root" | grep 'class="txp-nav-link"' >/dev/null; then
       echo "❌ Assertion Failed: S6 config nav item class not emitted."
       exit 243
     fi
@@ -1821,7 +1857,7 @@ S7C_CFG_EOF
 ---
 title: "Source title"
 ---
-<h1 id="old-title">Override &amp; &lt;Title&gt;</h1>
+<H1 id="old-title">OVERRIDE &amp; &lt;title&gt;</h1>
 <H1>Another heading</H1>
 <h2 id="section">A section</h2>
 <a href="#old%2Dtitle">Old title anchor</a>
@@ -1896,6 +1932,7 @@ for path in pages:
 
 special = root / "docs/chapter/space #%.html"
 page = Page(special)
+assert '<span id="old-title"></span>' in special.read_text()
 assert "old-title" in page.ids, "Removing a duplicate title must retain its anchor"
 assert "section" in page.ids
 text = special.read_text()
@@ -2934,11 +2971,11 @@ XHTML_RAW_EOF
       echo "❌ Assertion Failed: tomb archive failed gzip integrity check: $newest_tomb"
       exit 117
     fi
-    if ! tar -tzf "$newest_tomb" | grep -q '^metadata.json$'; then
+    if ! tar -tzf "$newest_tomb" | grep '^metadata.json$' >/dev/null; then
       echo "❌ Assertion Failed: tomb archive missing metadata.json entry: $newest_tomb"
       exit 118
     fi
-    if tar -tzf "$newest_tomb" | grep -vEq "^metadata\.json$|^$out_dir_rel/"; then
+    if tar -tzf "$newest_tomb" | grep -vE "^metadata\.json$|^$out_dir_rel/" >/dev/null; then
       echo "❌ Assertion Failed: tomb archive contains entries outside root-relative prefixes (absolute path leak?)."
       echo "--- Tomb entries ---"
       tar -tzf "$newest_tomb" | head -n 5
@@ -3170,7 +3207,16 @@ XHTML_RAW_EOF
     # The root lookup also names rotkeeper.sh's file sidecar; glue must not
     # merge file ownership or review metadata into a directory index.
     cp "$ROOT_DIR/bones/meta/rotkeeper.soul.md" bones/meta/rotkeeper.soul.md
+    glue_probe="$b_content/glue-probe"
+    mkdir -p "$glue_probe"
+    touch "$glue_probe/new.md"
+    printf '%s\n' before '<!-- ROTKEEPER-GLUE-START -->' stale '<!-- ROTKEEPER-GLUE-END -->' after > "$glue_probe/index.md"
     ./rotkeeper.sh glue --force > /dev/null
+    if ! printf '%s\n' before '<!-- ROTKEEPER-GLUE-START -->' '- [new](<new.html>)' '<!-- ROTKEEPER-GLUE-END -->' after |
+      diff - "$glue_probe/index.md"; then
+      echo "Glue failed to replace only the marked block."
+      exit 156
+    fi
     if ! yq --front-matter extract -o=json '.' "$b_content/index.md" |
       jq -e 'has("target_file") == false and has("reviewed_against") == false' > /dev/null; then
       echo "❌ Assertion Failed: glue merged a file sidecar into the content-root index."
@@ -4144,7 +4190,7 @@ echo "--- Regression tests for legacy rituals (ingest, sync-inbox, cleanup, rese
 
 for cmd in ingest sync-inbox cleanup reseed; do
   output=$("$ROOT_DIR/rotkeeper.sh" "$cmd" 2>&1 || true)
-  if echo "$output" | grep -q "ERROR: The '$cmd' command has been permanently removed"; then
+  if echo "$output" | grep "ERROR: The '$cmd' command has been permanently removed" >/dev/null; then
     echo "  🎉 Pass: Command '$cmd' correctly triggered deprecation error."
   else
     echo "❌ Assertion Failed: Command '$cmd' did not trigger the expected deprecation error."

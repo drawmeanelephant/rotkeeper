@@ -120,10 +120,10 @@ main() {
           echo "Run 'bash rotkeeper.sh preflight' for full diagnosis (see home/content/docs/oliver-contract.md)." >&2
           exit 1
         fi
-        require_bins bash jq
+        require_bins bash "$RK_JQ"
         require_sha256
         require_yq_version
-        require_gawk_version
+        require_site_awk
         ;;
       *)
         log "ERROR" "Invalid renderer selected: '$RENDERER'. Supported options: oliver"

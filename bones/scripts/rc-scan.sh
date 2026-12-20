@@ -99,7 +99,7 @@ fi
 # CWD: Changes to ROOT_DIR; ledger, walk, report, and log paths are root-relative
 # ---
 main() {
-    require_bins bash jq
+    require_bins bash "$RK_JQ"
     require_sha256
     log "INFO" "Running rc-scan.sh."
     # Every path below is root-relative. Without this, a foreign CWD reads no
@@ -325,12 +325,12 @@ if [[ "$JSON_MODE" == true ]]; then
 
   missing_json="[]"
   if [[ ${#missing[@]} -gt 0 ]]; then
-    missing_json=$(printf '%s\n' "${missing[@]}" | jq -R . | jq -s .)
+    missing_json=$(printf '%s\n' "${missing[@]}" | "$RK_JQ" -R . | "$RK_JQ" -s .)
   fi
 
   orphans_json="[]"
   if [[ ${#orphans[@]} -gt 0 ]]; then
-    orphans_json=$(printf '%s\n' "${orphans[@]}" | jq -R . | jq -s .)
+    orphans_json=$(printf '%s\n' "${orphans[@]}" | "$RK_JQ" -R . | "$RK_JQ" -s .)
   fi
 
   digests_json="{}"
@@ -338,7 +338,7 @@ if [[ "$JSON_MODE" == true ]]; then
     digests_json=$(
       for f in "${!file_checksums[@]}"; do
         printf '%s\t%s\n' "$f" "${file_checksums[$f]}"
-      done | LC_ALL=C sort | jq -Rn '
+      done | LC_ALL=C sort | "$RK_JQ" -Rn '
         [inputs | select(length > 0) | split("\t")]
         | map({key: .[0], value: .[1]})
         | from_entries
@@ -353,11 +353,13 @@ if [[ "$JSON_MODE" == true ]]; then
         IFS='|' read -r m_path m_exp m_act <<< "$entry"
         # Encode actual as JSON null when empty (missing file)
         if [[ -z "$m_act" ]]; then
-          jq -n --arg path "$m_path" --arg exp "$m_exp" '{path: $path, expected: $exp, actual: null}'
+          # shellcheck disable=SC2016  # Literal jq program.
+          "$RK_JQ" -n --arg path "$m_path" --arg exp "$m_exp" '{path: $path, expected: $exp, actual: null}'
         else
-          jq -n --arg path "$m_path" --arg exp "$m_exp" --arg act "$m_act" '{path: $path, expected: $exp, actual: $act}'
+          # shellcheck disable=SC2016  # Literal jq program.
+          "$RK_JQ" -n --arg path "$m_path" --arg exp "$m_exp" --arg act "$m_act" '{path: $path, expected: $exp, actual: $act}'
         fi
-      done | jq -s 'sort_by(.path)'
+      done | "$RK_JQ" -s 'sort_by(.path)'
     )
   fi
 
@@ -367,7 +369,7 @@ if [[ "$JSON_MODE" == true ]]; then
     echo "{"
     printf '  "schema": "rotkeeper.scan.v2",\n'
     printf '  "generated_at": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf '  "manifest": %s,\n' "$(printf '%s' "$MANIFEST_FILE" | jq -R .)"
+    printf '  "manifest": %s,\n' "$(printf '%s' "$MANIFEST_FILE" | "$RK_JQ" -R .)"
     printf '  "counts": {"missing": %d, "orphans": %d, "digest_mismatches": %d},\n' "${#missing[@]}" "${#orphans[@]}" "${#digest_mismatches[@]}"
     printf '  "missing": %s,\n' "$missing_json"
     printf '  "orphans": %s,\n' "$orphans_json"
@@ -378,7 +380,7 @@ if [[ "$JSON_MODE" == true ]]; then
   } > "$json_out"
 
   # Fail closed on malformed JSON rather than shipping it to CI consumers.
-  if ! jq empty "$json_out" >/dev/null 2>&1; then
+  if ! "$RK_JQ" empty "$json_out" >/dev/null 2>&1; then
     log "ERROR" "scan --json generated invalid JSON; scratch copy kept at $json_out"
     cat "$json_out" >&2
     exit 1
@@ -402,12 +404,12 @@ if [[ "$MD_ONLY" == false ]]; then
   if [[ "$DRY_RUN" != true ]]; then
     missing_json="[]"
     if [[ ${#missing[@]} -gt 0 ]]; then
-      missing_json=$(printf '%s\n' "${missing[@]}" | jq -R . | jq -s .)
+      missing_json=$(printf '%s\n' "${missing[@]}" | "$RK_JQ" -R . | "$RK_JQ" -s .)
     fi
 
     orphans_json="[]"
     if [[ ${#orphans[@]} -gt 0 ]]; then
-      orphans_json=$(printf '%s\n' "${orphans[@]}" | jq -R . | jq -s .)
+      orphans_json=$(printf '%s\n' "${orphans[@]}" | "$RK_JQ" -R . | "$RK_JQ" -s .)
     fi
 
     mismatches_json_report="[]"
@@ -416,11 +418,13 @@ if [[ "$MD_ONLY" == false ]]; then
         for entry in "${digest_mismatches[@]}"; do
           IFS='|' read -r m_path m_exp m_act <<< "$entry"
           if [[ -z "$m_act" ]]; then
-            jq -n --arg path "$m_path" --arg exp "$m_exp" '{path: $path, expected: $exp, actual: null}'
+            # shellcheck disable=SC2016  # Literal jq program.
+            "$RK_JQ" -n --arg path "$m_path" --arg exp "$m_exp" '{path: $path, expected: $exp, actual: null}'
           else
-            jq -n --arg path "$m_path" --arg exp "$m_exp" --arg act "$m_act" '{path: $path, expected: $exp, actual: $act}'
+            # shellcheck disable=SC2016  # Literal jq program.
+            "$RK_JQ" -n --arg path "$m_path" --arg exp "$m_exp" --arg act "$m_act" '{path: $path, expected: $exp, actual: $act}'
           fi
-        done | jq -s 'sort_by(.path)'
+        done | "$RK_JQ" -s 'sort_by(.path)'
       )
     fi
 

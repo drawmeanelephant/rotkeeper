@@ -93,9 +93,10 @@ while IFS=$'\t' read -r nav_src nav_dst _nav_template _nav_assets nav_soul _nav_
       [[ -n "$nav_title" && "$nav_title" != "null" ]] || nav_title="$(basename "${nav_rel%.html}")"
       ;;
   esac
-  doc_entries+=("$(jq -nc --arg path "$nav_rel" --arg title "$nav_title" '{path:$path, title:$title}')")
+  # shellcheck disable=SC2016  # Literal jq program.
+  doc_entries+=("$("$RK_JQ" -nc --arg path "$nav_rel" --arg title "$nav_title" '{path:$path, title:$title}')")
 done < "$MANIFEST_TSV"
-doc_inventory="$(printf '%s\n' "${doc_entries[@]}" | jq -s '.')"
+doc_inventory="$(printf '%s\n' "${doc_entries[@]}" | "$RK_JQ" -s '.')"
 unset doc_entries
 
 # Process each item in the TSV batch manifest
@@ -358,15 +359,15 @@ while IFS=$'\t' read -r src_path dst_path template_path assets_root soul_path ol
       [[ -n "$title" ]] || title="$(basename "${doc_rel%.html}")"
       doc_nav="$(rk_render_doc_navigation "$doc_inventory" "$doc_rel" "$title")"
       {
-        printf '%s\n' "$doc_nav" | jq -r '.before'
+        printf '%s\n' "$doc_nav" | "$RK_JQ" -r '.before'
         # All shipped wrappers own a single page H1. A custom body-only
         # template instead gets a title here so it remains readable.
         if ! grep -qi '<h1[ >]' "$template_path"; then
-          printf '<h1>%s</h1>\n' "$(printf '%s' "$title" | jq -Rs -r '@html')"
+          printf '<h1>%s</h1>\n' "$(printf '%s' "$title" | "$RK_JQ" -Rs -r '@html')"
         fi
         rk_prepare_doc_body "$body_tmp" "$title"
         printf '\n'
-        printf '%s\n' "$doc_nav" | jq -r '.after'
+        printf '%s\n' "$doc_nav" | "$RK_JQ" -r '.after'
       } > "$body_rewritten"
       ;;
   esac
@@ -404,7 +405,8 @@ while IFS=$'\t' read -r src_path dst_path template_path assets_root soul_path ol
     [[ "$sub_v2" == "null" ]] && sub_v2=""
     [[ "$tags_v2" == "null" ]] && tags_v2=""
     [[ "$asset_meta_v2" == "null" ]] && asset_meta_v2=""
-    jq -n --arg title "$title" --arg desc "$desc" --arg author "$author" --arg date "$date" --arg palette "$palette" \
+    # shellcheck disable=SC2016  # Literal jq program.
+    "$RK_JQ" -n --arg title "$title" --arg desc "$desc" --arg author "$author" --arg date "$date" --arg palette "$palette" \
       --arg version "${VERSION:-}" --arg subtitle "$sub_v2" --arg tags "$tags_v2" --arg asset_meta "$asset_meta_v2" \
       '{title:$title, description:$desc, author:$author, date:$date, palette:$palette, version:$version, subtitle:$subtitle, tags:$tags, asset_meta:$asset_meta}' > "$wrap_meta" 2>/dev/null || echo '{"title":"","description":"","author":"","date":"","palette":"","version":"","subtitle":"","tags":"","asset_meta":""}' > "$wrap_meta"
     # v3 generic hook (#269): merge every other scalar frontmatter key so a
@@ -416,7 +418,7 @@ while IFS=$'\t' read -r src_path dst_path template_path assets_root soul_path ol
     if [[ -f "$src_path" ]]; then
       fm_json="$(yq --front-matter extract -o=json '.' "$src_path" 2>/dev/null || true)"
       if [[ -n "$fm_json" && "$fm_json" != "{}" && "$fm_json" != "null" ]]; then
-        merged="$(printf '%s' "$fm_json" | jq -s '.[0] * .[1]' - "$wrap_meta" 2>/dev/null || true)"
+        merged="$(printf '%s' "$fm_json" | "$RK_JQ" -s '.[0] * .[1]' - "$wrap_meta" 2>/dev/null || true)"
         [[ -n "$merged" ]] && printf '%s' "$merged" > "$wrap_meta"
       fi
     fi
