@@ -1624,8 +1624,8 @@ staleness_line="**Staleness:** $stale_state | known stale targets: $STALE_KNOWN 
 # and exit codes are unchanged. Under --dry-run the computed audit result is
 # still emitted and nothing is written.
 if [[ "$JSON_MODE" == true ]]; then
-  if ! command -v jq >/dev/null 2>&1; then
-    log "ERROR" "dip --json requires jq."
+  if ! command -v "$RK_JQ" >/dev/null 2>&1; then
+    log "ERROR" "dip --json requires $RK_JQ."
     exit 1
   fi
 
@@ -1639,7 +1639,7 @@ if [[ "$JSON_MODE" == true ]]; then
           "${J_TARGETS[$i]}" "${J_DOCS[$i]}" "${J_CODE_DATES[$i]}" "${J_DOC_DATES[$i]}" "${J_STATUSES[$i]}" \
           "${J_SECTIONS[$i]}" "${J_PLACEHOLDERS[$i]}" "${J_SIDECARS[$i]}" "${J_COVERAGE[$i]}" \
           "${J_STALE[$i]}" "${J_DOC_STALE[$i]}" "${J_SOUL_STALE[$i]}" "${J_SOUL_DATES[$i]}" "${J_REASONS[$i]}"
-      done | jq -Rn '
+      done | "$RK_JQ" -Rn '
         [inputs | select(length > 0) | split("\t")]
         | map({target_file: .[0], doc: .[1], last_code_edit: .[2], last_doc_edit: .[3], status: .[4],
             sections: (.[5] | fromjson), placeholder_count: (.[6] | tonumber),
@@ -1655,17 +1655,17 @@ if [[ "$JSON_MODE" == true ]]; then
   if ((${#OWNERSHIP_COLLISIONS[@]} > 0)); then
     collisions_json=$(
       printf '%s\n' "${OWNERSHIP_COLLISIONS[@]}" | LC_ALL=C sort |
-        jq -Rn '[inputs | select(length > 0) | split("|")] | map({doc: .[0], claims: [.[1], .[2]]})'
+        "$RK_JQ" -Rn '[inputs | select(length > 0) | split("|")] | map({doc: .[0], claims: [.[1], .[2]]})'
     )
   fi
 
   obsolete_json="[]"
   if ((${#OBSOLETE_MOVED[@]} > 0)); then
-    obsolete_json=$(printf '%s\n' "${OBSOLETE_MOVED[@]}" | jq -R -s 'split("\n") | map(select(length > 0))')
+    obsolete_json=$(printf '%s\n' "${OBSOLETE_MOVED[@]}" | "$RK_JQ" -R -s 'split("\n") | map(select(length > 0))')
   fi
   orphans_json="[]"
   if ((${#ORPHANED_SIDECARS[@]} > 0)); then
-    orphans_json=$(printf '%s\n' "${ORPHANED_SIDECARS[@]}" | jq -R -s 'split("\n") | map(select(length > 0))')
+    orphans_json=$(printf '%s\n' "${ORPHANED_SIDECARS[@]}" | "$RK_JQ" -R -s 'split("\n") | map(select(length > 0))')
   fi
 
   matrix_rel="${MATRIX_FILE#"$ROOT_DIR"/}"
@@ -1675,7 +1675,7 @@ if [[ "$JSON_MODE" == true ]]; then
       for i in "${!GUIDE_PATHS[@]}"; do
         printf '%s\t%s\t%s\t%s\n' "${GUIDE_PATHS[$i]}" "${GUIDE_STATES[$i]}" \
           "${GUIDE_DATES[$i]}" "${GUIDE_PLACEHOLDERS[$i]}"
-      done | jq -Rn '[inputs | split("\t")] | map({
+      done | "$RK_JQ" -Rn '[inputs | split("\t")] | map({
         doc: .[0], status: .[1], reviewed: .[2], placeholder_count: (.[3] | tonumber)})'
     )
   fi
@@ -1686,7 +1686,7 @@ if [[ "$JSON_MODE" == true ]]; then
     echo "{"
     printf '  "schema": "rotkeeper.dip-matrix.v1",\n'
     printf '  "generated_at": "%s",\n' "$DATE_STR"
-    printf '  "matrix_file": %s,\n' "$(printf '%s' "$matrix_rel" | jq -R .)"
+    printf '  "matrix_file": %s,\n' "$(printf '%s' "$matrix_rel" | "$RK_JQ" -R .)"
     printf '  "totals": {"ok": %d, "stub": %d, "missing": %d, "stale": %d, "unowned": %d, "rows": %d, "exempt": %d, "placeholders": %d, "placeholder_pages": %d},\n' \
       "${STAT_COUNTS[OK]}" "${STAT_COUNTS[Stub]}" "${STAT_COUNTS[Missing]}" "${STAT_COUNTS[Stale]}" "${STAT_COUNTS[Unowned]}" "$total_rows" \
       "${STAT_COUNTS[Exempt]}" "$PLACEHOLDER_COUNT" "$PLACEHOLDER_PAGES"
@@ -1707,7 +1707,7 @@ if [[ "$JSON_MODE" == true ]]; then
   } > "$json_out"
 
   # Fail closed on malformed JSON rather than shipping it to CI consumers.
-  if ! jq empty "$json_out" >/dev/null 2>&1; then
+  if ! "$RK_JQ" empty "$json_out" >/dev/null 2>&1; then
     log "ERROR" "dip --json generated invalid JSON; scratch copy kept at $json_out"
     cat "$json_out" >&2
     exit 1

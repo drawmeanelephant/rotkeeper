@@ -66,6 +66,21 @@ This repository's help site builds in GitHub Actions and publishes to Cloudflare
 
 **Rendering:** Oliver is the only renderer (Pandoc was removed). Put `oliver` on `PATH` or set `RK_OLIVER_BIN=/path/to/oliver`. `bash rotkeeper.sh preflight` is the single diagnostic for finding, executability, and runnability.
 
+### Optional Blood mode
+
+The default tools are GNU Awk and jq. To use [Blood](https://blood-lang.org/) for both, install `bawk` and `bjq` on your PATH. On Apple Silicon with Homebrew, run the following commands.
+
+```bash
+brew install anomalyco/tap/bawk anomalyco/tap/bjq
+RK_BLOOD=1 bash rotkeeper.sh preflight
+RK_BLOOD=1 bash rotkeeper.sh render
+RK_BLOOD=1 bash rotkeeper.sh test
+```
+
+Use `export RK_BLOOD=1` for a whole session. Unset it or set it to `0` to restore the defaults. Other nonempty values fail with exit code 2. Before loading the site, Blood mode checks both version banners, Awk environment access and case conversion, and JSON-to-HTML escaping. A missing tool or failed probe exits 2 with a diagnostic. There is no automatic fallback.
+
+Tested on macOS 27.4 arm64 with bawk 0.1.3, bjq 0.1.2 and Oliver 1.3.1. The standard pair was GNU Awk 5.4.2 and jq 1.8.2. Other Blood versions must pass the probes and have not been verified. Ordinary `awk` calls still use PATH. With system awk and no gawk or jq on PATH, preflight, status, glue, render, scan and pack passed. Keep gawk and jq for the full test harness, which uses them for Oliver fixtures and independent JSON assertions. Setup still installs the standard tools.
+
 ## Command reference
 
 | Command | Description |

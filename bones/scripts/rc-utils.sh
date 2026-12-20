@@ -198,13 +198,13 @@ rk_render_navigation() {
   local items_json
   items_json=$(yq -o=json '.navigation.items' "$cfg" 2>/dev/null || echo "[]")
   local lines nl label2 target2 cls2
-  lines=$(printf '%s' "$items_json" | jq -r '.[] | @base64' 2>/dev/null || echo "")
+  lines=$(printf '%s' "$items_json" | "$RK_JQ" -r '.[] | @base64' 2>/dev/null || echo "")
   [[ -z "$lines" ]] && return 0
   while IFS= read -r nl; do
     [[ -n "$nl" ]] || continue
-    label2=$(printf '%s' "$nl" | base64 --decode 2>/dev/null | jq -er '.label // ""' 2>/dev/null || echo "")
-    target2=$(printf '%s' "$nl" | base64 --decode 2>/dev/null | jq -er '.target // ""' 2>/dev/null || echo "")
-    cls2=$(printf '%s' "$nl" | base64 --decode 2>/dev/null | jq -er '.class // ""' 2>/dev/null || echo "")
+    label2=$(printf '%s' "$nl" | base64 --decode 2>/dev/null | "$RK_JQ" -er '.label // ""' 2>/dev/null || echo "")
+    target2=$(printf '%s' "$nl" | base64 --decode 2>/dev/null | "$RK_JQ" -er '.target // ""' 2>/dev/null || echo "")
+    cls2=$(printf '%s' "$nl" | base64 --decode 2>/dev/null | "$RK_JQ" -er '.class // ""' 2>/dev/null || echo "")
     [[ -n "$label2" && -n "$target2" ]] || continue
     if [[ -n "$cls2" ]]; then
       printf '    <li><a href="%s%s" class="%s">%s</a></li>\n' "$prefix" "$target2" "$cls2" "$label2"
@@ -222,7 +222,8 @@ rk_render_navigation() {
 # Outputs: JSON with before/after HTML fragments; requires jq
 rk_render_doc_navigation() {
   local inventory="$1" page="$2" title="$3"
-  printf '%s' "$inventory" | jq -c --arg page "$page" --arg title "$title" '
+  # shellcheck disable=SC2016  # Literal jq program.
+  printf '%s' "$inventory" | "$RK_JQ" -c --arg page "$page" --arg title "$title" '
     def escaped: @html;
     def url: split("/") | map(@uri) | join("/");
     ($page | split("/")) as $parts |
@@ -264,11 +265,14 @@ rk_render_doc_navigation() {
 # their attributes as an empty span, so existing fragment links still work)
 # and demote other body H1s to H2. Escaped code examples are untouched.
 # Inputs: $1 (rendered body), $2 (effective title)
-# Outputs: normalized HTML on stdout; requires gawk + jq
+# Outputs: normalized HTML on stdout; uses the selected Awk and JSON tools
 rk_prepare_doc_body() {
   local body="$1" title="$2"
-  RK_DOC_TITLE="$(printf '%s' "$title" | jq -Rs -r '@html')" gawk '
-    BEGIN { RS = "\0"; ORS = ""; IGNORECASE = 1; title = ENVIRON["RK_DOC_TITLE"] }
+  local escaped
+  escaped=$(printf '%s' "$title" | "$RK_JQ" -Rs -r '@html') || return
+  # shellcheck disable=SC2016  # Literal Awk program.
+  RK_DOC_TITLE="$escaped" "$RK_AWK" '
+    BEGIN { RS = "\0"; ORS = ""; title = ENVIRON["RK_DOC_TITLE"] }
     function plain(s) {
       gsub(/<[^>]*>/, "", s)
       gsub(/[[:space:]]+/, " ", s)
@@ -277,20 +281,20 @@ rk_prepare_doc_body() {
     }
     {
       rest = $0; out = ""
-      while (match(rest, /<h1([[:space:]][^>]*)?>/)) {
+      while (match(rest, /<[hH]1([[:space:]][^>]*)?>/)) {
         out = out substr(rest, 1, RSTART - 1)
         opening = substr(rest, RSTART, RLENGTH)
         rest = substr(rest, RSTART + RLENGTH)
-        if (!match(rest, /<\/h1[[:space:]]*>/)) { out = out opening; break }
+        if (!match(rest, /<\/[hH]1[[:space:]]*>/)) { out = out opening; break }
         text = substr(rest, 1, RSTART - 1)
         rest = substr(rest, RSTART + RLENGTH)
-        if (plain(text) == plain(title)) {
-          if (opening != "<h1>") {
-            sub(/^<h1/, "<span", opening)
+        if (tolower(plain(text)) == tolower(plain(title))) {
+          if (tolower(opening) != "<h1>") {
+            sub(/^<[hH]1/, "<span", opening)
             out = out opening "</span>"
           }
         } else {
-          sub(/^<h1/, "<h2", opening)
+          sub(/^<[hH]1/, "<h2", opening)
           out = out opening text "</h2>"
         }
       }
@@ -540,11 +544,36 @@ require_yq_version() {
   fi
 }
 
-# Require GNU awk (gawk) instead of macOS/BSD awk. The gawk binary itself is
-# checked directly because scripts invoke `gawk` by name; probing `awk`
-# reports BSD awk on macOS even when gawk is installed.
-require_gawk_version() {
-  if ! command -v gawk >/dev/null 2>&1 || ! gawk --version 2>&1 | grep -qi 'GNU Awk'; then
+# Select both tools before loading the layout. Plain POSIX awk stays on PATH.
+rk_select_tools() {
+  RK_AWK=gawk
+  RK_JQ=jq
+  case "${RK_BLOOD:-0}" in
+    0) return 0 ;;
+    1) RK_AWK=bawk; RK_JQ=bjq ;;
+    *) echo "ERROR: RK_BLOOD must be 0 or 1." >&2; return 2 ;;
+  esac
+
+  local tool version probe
+  for tool in "$RK_AWK" "$RK_JQ"; do
+    if ! version=$("$tool" --version 2>/dev/null) || [[ "$version" != "$tool "[0-9]* ]]; then
+      echo "ERROR: RK_BLOOD=1 requires $tool on PATH. Install bawk 0.1.3 and bjq 0.1.2 or unset RK_BLOOD." >&2
+      return 2
+    fi
+  done
+  if ! probe=$(RK_VALUE=ABC "$RK_AWK" 'BEGIN { print tolower(ENVIRON["RK_VALUE"]) }') || [[ "$probe" != abc ]]; then
+    echo "ERROR: bawk failed the ENVIRON and tolower check. Use bawk 0.1.3 or unset RK_BLOOD." >&2
+    return 2
+  fi
+  if ! probe=$(printf '<&' | "$RK_JQ" -Rs -r '@html') || [[ "$probe" != '&lt;&amp;' ]]; then
+    echo "ERROR: bjq failed HTML escaping. Use bjq 0.1.2 or unset RK_BLOOD." >&2
+    return 2
+  fi
+}
+
+require_site_awk() {
+  [[ "$RK_AWK" == bawk ]] && return 0
+  if ! command -v gawk >/dev/null 2>&1 || ! gawk --version 2>&1 | grep -i 'GNU Awk' >/dev/null; then
     local hint="Install it via: brew install gawk"
     case "$(uname -s 2>/dev/null || echo Unknown)" in
       Darwin*) hint="Install it via: brew install gawk" ;;
@@ -1222,6 +1251,7 @@ rk_init_script() {
     exit 0
   fi
 
+  rk_select_tools || exit 2
   set_traps
 
   # Ensure the environment is canonically loaded before continuing so logs can write to LOG_DIR

@@ -65,7 +65,7 @@ source "$SCRIPT_DIR/rc-utils.sh" || { echo "FATAL: cannot source rc-utils.sh" >&
 rk_init_script "rc-glue" "$@"
 require_env_vars ROOT_DIR BONES_DIR SCRIPT_DIR CONFIG_DIR LOG_DIR TMP_DIR CONTENT_DIR DOCS_DIR
 require_yq_version
-require_gawk_version
+require_site_awk
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -257,13 +257,13 @@ ${DEFAULT_YAML}
         continue
     fi
     if [[ "$IS_EXISTING_CUSTOM" == true ]]; then
-        # gawk: count glue markers — exactly one START and one END in order means replaceable block
-        if gawk 'BEGIN { start=0; end=0; ok=0 } /<!-- ROTKEEPER-GLUE-START -->/ { start++ } /<!-- ROTKEEPER-GLUE-END -->/ { end++; if(start == 1) ok=1 } END { if (start == 1 && end == 1 && ok == 1) exit 0; else exit 1 }' "$INDEX_FILE"; then
+        # Awk: count glue markers — exactly one START and one END in order means replaceable block
+        if "$RK_AWK" 'BEGIN { start=0; end=0; ok=0 } /<!-- ROTKEEPER-GLUE-START -->/ { start++ } /<!-- ROTKEEPER-GLUE-END -->/ { end++; if(start == 1) ok=1 } END { if (start == 1 && end == 1 && ok == 1) exit 0; else exit 1 }' "$INDEX_FILE"; then
             # SIDE EFFECT (write): rewrites the glue block through <index>.tmp.$$ scratch, promoted by mv below
             glue_tmp="${INDEX_FILE}.tmp.$$"
             GLUE_TMP_FILES+=("$glue_tmp")
-            # gawk: replace existing glue block — print new glue at START, suppress old block until END, pass through rest
-            if GLUE_CONTENT="$GLUE_CONTENT" gawk 'BEGIN { p=1 } /<!-- ROTKEEPER-GLUE-START -->/ { print ENVIRON["GLUE_CONTENT"]; p=0 } /<!-- ROTKEEPER-GLUE-END -->/ { p=1; next } p { print }' "$INDEX_FILE" > "$glue_tmp"; then
+            # Awk: replace existing glue block — print new glue at START, suppress old block until END, pass through rest
+            if GLUE_CONTENT="$GLUE_CONTENT" "$RK_AWK" 'BEGIN { p=1 } /<!-- ROTKEEPER-GLUE-START -->/ { print ENVIRON["GLUE_CONTENT"]; p=0 } /<!-- ROTKEEPER-GLUE-END -->/ { p=1; next } p { print }' "$INDEX_FILE" > "$glue_tmp"; then
                 mv "$glue_tmp" "$INDEX_FILE"
             else
                 # SIDE EFFECT (delete): removes the scratch file on rewrite failure

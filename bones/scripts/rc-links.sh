@@ -265,11 +265,11 @@ PY
       while IFS=$'\t' read -r kind f_page f_raw f_reason f_line f_excerpt; do
         [[ "$kind" == "FAIL" ]] || continue
         # JSON escape via jq -R if available, else manual
-        if command -v jq >/dev/null 2>&1; then
-          j_page=$(printf '%s' "$f_page" | jq -R -s -c .)
-          j_raw=$(printf '%s' "$f_raw" | jq -R -s -c .)
-          j_reason=$(printf '%s' "$f_reason" | jq -R -s -c .)
-          j_excerpt=$(printf '%s' "$f_excerpt" | jq -R -s -c .)
+        if command -v "$RK_JQ" >/dev/null 2>&1; then
+          j_page=$(printf '%s' "$f_page" | "$RK_JQ" -R -s -c .)
+          j_raw=$(printf '%s' "$f_raw" | "$RK_JQ" -R -s -c .)
+          j_reason=$(printf '%s' "$f_reason" | "$RK_JQ" -R -s -c .)
+          j_excerpt=$(printf '%s' "$f_excerpt" | "$RK_JQ" -R -s -c .)
         else
           # fallback manual escape (replace " and \)
           j_page="\"$(printf '%s' "$f_page" | sed 's/\\/\\\\/g; s/"/\\"/g')\""
@@ -293,8 +293,8 @@ PY
     # SIDE EFFECT (write): serializes the assembled JSON into the scratch file
     } > "$json_tmp"
     # Validate JSON
-    if command -v jq >/dev/null 2>&1; then
-      if ! jq empty "$json_tmp" >/dev/null 2>&1; then
+    if command -v "$RK_JQ" >/dev/null 2>&1; then
+      if ! "$RK_JQ" empty "$json_tmp" >/dev/null 2>&1; then
         log "ERROR" "Generated JSON is invalid"
         cat "$json_tmp" >&2
         # SIDE EFFECT (delete): removes the JSON scratch file before failing
