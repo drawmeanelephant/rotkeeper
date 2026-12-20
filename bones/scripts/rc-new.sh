@@ -141,7 +141,7 @@ list_templates() {
     [[ "$base" == "$default_tmpl" ]] && marker=" (default)"
     local desc=""
     # One-line description from first HTML comment if present
-    desc=$(head -n 5 "$tmpl" 2>/dev/null | grep -m1 -E "<!--.*-->" | sed -E 's/.*<!-- *//; s/ *-->.*//' | cut -c1-60 || true)
+    desc=$(sed -n '/<!--.*-->/{s/.*<!-- *//;s/ *-->.*//;p;q;};5q' "$tmpl" 2>/dev/null | cut -c1-60 || true)
     if [[ -n "$desc" ]]; then
       log "MARKER" "$base$marker — $desc"
     else
